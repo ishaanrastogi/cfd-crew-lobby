@@ -724,6 +724,8 @@ input[type=text]:focus-visible,button:focus-visible,a:focus-visible{outline:3px 
 .chip{flex:1;font-size:14px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chip b{color:var(--ink);font-weight:600}
 #status{margin:0 0 14px;color:var(--mute);font-size:15px}
+#connNote{display:flex;align-items:center;gap:12px;margin:0 0 14px;padding:10px 10px 10px 14px;border-radius:14px;background:var(--card);border:1px solid var(--line);font-size:14px}
+#connNote span{flex:1}
 #banner{display:flex;align-items:center;gap:10px;margin:0 0 14px;padding:10px 14px;border-radius:14px;background:color-mix(in srgb,var(--red) 12%,var(--card));border:1px solid color-mix(in srgb,var(--red) 35%,transparent);font-size:15px;font-weight:600}
 .dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--red);animation:blink 1.2s steps(2,start) infinite}
 @keyframes blink{to{visibility:hidden}}
@@ -879,6 +881,7 @@ input[type=text]:focus-visible,button:focus-visible,a:focus-visible{outline:3px 
     </button>
   </div>
   <p id="status" aria-live="polite">Connecting…</p>
+  <div id="connNote" hidden role="alert"><span id="connText"></span><button class="btn sm" id="reconnectBtn" type="button">Reconnect</button></div>
   <div id="banner" hidden><span class="dot"></span><span id="bannerText"></span></div>
 
   <ul id="people" aria-label="People on the call"></ul>
@@ -886,7 +889,7 @@ input[type=text]:focus-visible,button:focus-visible,a:focus-visible{outline:3px 
   <section class="mapbox" id="mapPanel" hidden aria-label="Who's where">
     <div class="maphead">
       <h2>Who's where<small id="mapCount"></small></h2>
-      <button class="btn sm" id="fitBtn" type="button">Show everyone</button>
+      <button class="btn sm" id="fitBtn" type="button">Show all</button>
       <button class="btn sm ghost" id="mapToggle" type="button" aria-expanded="true" aria-controls="map">Hide map</button>
     </div>
     <div class="map" id="map"></div>
@@ -983,8 +986,13 @@ window.CHORUS_SETTINGS = {
   maxPeople: 10,
   // Which camera opens first: 'environment' = back camera, 'user' = front camera.
   startCamera: 'environment',
-  // Optional: a free TURN relay helps people on strict mobile or office networks connect.
-  // Example: [{ urls: 'turn:global.relay.metered.ca:80', username: 'YOUR_USERNAME', credential: 'YOUR_PASSWORD' }]
+  // A TURN relay lets people on strict mobile or office networks connect when a direct
+  // phone-to-phone link fails. Use either option (or both):
+  // 1) A link that returns relay servers, e.g. Metered's free Open Relay (20 GB a month):
+  //    'https://YOUR-APP.metered.live/api/v1/turn/credentials?apiKey=YOUR_API_KEY'
+  turnCredentialsUrl: '',
+  // 2) Fixed relay servers:
+  //    [{ urls: 'turn:example.com:3478', username: 'USER', credential: 'PASSWORD' }]
   turnServers: []
 };
 </script>
@@ -1345,6 +1353,39 @@ async function keepAwake() {
   } catch {}
 }
 
+/* ---------- relay (TURN) servers ---------- */
+async function getTurn() {
+  const list = Array.isArray(CFG.turnServers) ? CFG.turnServers.filter(x => x && x.urls) : [];
+  const url = CFG.turnCredentialsUrl;
+  if (!url) return list;
+  try {
+    const c = JSON.parse(load('chorus-turn') || 'null');
+    if (c && c.url === url && Date.now() - c.t < 3600000 && Array.isArray(c.servers) && c.servers.length) return list.concat(c.servers);
+  } catch {}
+  try {
+    const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 5000);
+    const r = await fetch(url, { signal: ctl.signal, cache: 'no-store' }); clearTimeout(tm);
+    const j = await r.json();
+    const servers = (Array.isArray(j) ? j : (j && j.iceServers) || []).filter(x => x && x.urls);
+    if (servers.length) store('chorus-turn', JSON.stringify({ url, t: Date.now(), servers }));
+    return list.concat(servers);
+  } catch { return list; }
+}
+function showConnNote(turnOn) {
+  $('#connText').textContent = turnOn
+    ? 'Could not connect to someone. Tap Reconnect to try again.'
+    : 'Could not connect to someone. Their network may be blocking direct calls. Tap Reconnect to try again.';
+  $('#connNote').hidden = false;
+}
+async function reconnect() {
+  if (S.rec) { toast('Stop recording first, then tap Reconnect.'); return; }
+  $('#connNote').hidden = true;
+  const sharing = S.locOn;
+  await leave(true);
+  await join();
+  if (sharing && S.inCall) startLoc();
+}
+
 /* ---------- join / leave ---------- */
 async function join(ev) {
   ev?.preventDefault();
@@ -1380,7 +1421,11 @@ async function join(ev) {
   const cfg = { appId: CFG.appId, identity: 'none', maxUsers: CFG.maxPeople };
   if (CFG.relayUrls) cfg.relayConfig = { urls: CFG.relayUrls };
   if (CFG.iceServers) cfg.rtcConfig = { iceServers: CFG.iceServers };
-  if (CFG.turnServers && CFG.turnServers.length) cfg.turnConfig = CFG.turnServers;
+  $('#joinBtn').textContent = 'Connecting…';
+  const turn = await getTurn();
+  S.turnCount = turn.length;
+  if (turn.length) cfg.turnConfig = turn;
+  if (!S.inCall || S.mic !== mic) return;
 
   let room;
   try { room = Trystero.joinRoom(cfg, code); }
@@ -1423,7 +1468,7 @@ async function join(ev) {
     if (!live()) return;
     if (e.code === 'room-full' && Object.keys(room.getPeers()).length === 0) { leave(); toast(`That call is full (${CFG.maxPeople} people max).`, 6000); }
     else if (e.code === 'relay-failed') toast('Having trouble reaching the connection servers. Check your internet.');
-    else if (e.code === 'peer-connect-failed') toast('Could not connect to someone. Their network may be blocking calls. A TURN relay fixes this (see the settings in the file).', 7000);
+    else if (e.code === 'peer-connect-failed') showConnNote(e.turnConfigured || S.turnCount > 0);
   });
   room.addStream(mic).catch(() => {});
 
@@ -1455,7 +1500,7 @@ async function leave(silent) {
   setTimeout(() => ac?.close().catch(() => {}), 1500);
   clearInterval(S.levelTimer);
   S.wake?.release().catch(() => {}); S.wake = null;
-  $('#banner').hidden = true; $('#soundBtn').hidden = true;
+  $('#banner').hidden = true; $('#soundBtn').hidden = true; $('#connNote').hidden = true;
   $('#call').hidden = true; $('#bar').hidden = true; $('#join').hidden = false;
   $('#joinBtn').disabled = false; $('#joinBtn').textContent = 'Join call';
   placeClips();
@@ -1602,6 +1647,7 @@ $('#recBtn').addEventListener('click', () => { S.rec ? stopRec() : startRec(); }
 $('#flipBtn').addEventListener('click', flip);
 $('#leaveBtn').addEventListener('click', () => leave());
 $('#inviteBtn').addEventListener('click', invite);
+$('#reconnectBtn').addEventListener('click', reconnect);
 $('#mixIn').checked = S.includeCall;
 $('#mixIn').addEventListener('change', e => {
   S.includeCall = e.target.checked; store('chorus-mix', S.includeCall ? '1' : '0');
@@ -1628,7 +1674,7 @@ recoverUnfinished().then(renderClips);
 
 window.chorusDebug = () => ({
   inCall: S.inCall, muted: S.muted, recording: !!S.rec, recParts: S.rec ? S.rec.seq : 0, camera: !!S.cam,
-  sharing: S.locOn, myLoc: S.where && { lat: S.where.lat, lng: S.where.lng }, markers: S.markers.size, mapOpen: S.mapOpen, mapShown: !$('#mapPanel').hidden,
+  turn: S.turnCount || 0, sharing: S.locOn, myLoc: S.where && { lat: S.where.lat, lng: S.where.lng }, markers: S.markers.size, mapOpen: S.mapOpen, mapShown: !$('#mapPanel').hidden,
   myLocText: S.selfTile ? S.selfTile.querySelector('.loc').textContent : '',
   people: [...S.people.values()].map(p => ({ name: p.info.name, muted: p.info.muted, rec: p.info.rec, audio: !!p.audio, level: +p.level.toFixed(3), loc: p.loc && { lat: p.loc.lat, lng: p.loc.lng }, locText: p.tile ? p.tile.querySelector('.loc').textContent : '' }))
 });
