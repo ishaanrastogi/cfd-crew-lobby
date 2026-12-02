@@ -1,6 +1,6 @@
-# Chorus
+# CFD Crew Lobby
 
-A free group voice call that runs in the browser, for up to 10 people.
+The CFD Crew's free group voice call that runs in the browser, for up to 10 people.
 
 - **Voice call:** audio only, so it uses little data. Voices go straight between phones, so there's no server to pay for.
 - **Camera recorder:** opens the back camera and records video with sound (your voice, plus everyone else's if you want). Nobody else sees your camera. Clips are saved on your phone, and you can save or share them from the list.
