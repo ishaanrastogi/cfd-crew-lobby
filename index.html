@@ -755,7 +755,7 @@ input[type=text]:focus-visible,button:focus-visible,a:focus-visible{outline:3px 
 .hint{margin:6px 0 0;color:var(--mute);font-size:13px}
 
 #people{list-style:none;margin:0 0 22px;padding:8px 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:22px 12px}
-.p{display:grid;justify-items:center;gap:8px;text-align:center}
+.p{display:grid;justify-items:center;align-content:start;gap:8px;text-align:center}
 .av{--lvl:0;position:relative;width:68px;height:68px;border-radius:50%;display:grid;place-items:center;background:hsl(var(--h) 52% 46%);color:#fff;font-weight:700;font-size:22px;box-shadow:0 0 0 calc(3px + var(--lvl)*12px) hsl(var(--h) 60% 55% / .28);transition:box-shadow .12s linear}
 .p.talk .av{outline:3px solid hsl(var(--h) 65% 55%);outline-offset:3px}
 .nm{font-size:14px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -795,10 +795,22 @@ input[type=text]:focus-visible,button:focus-visible,a:focus-visible{outline:3px 
 #whereList .sw{flex:none;width:12px;height:12px;border-radius:50%;background:hsl(var(--h) 52% 46%)}
 #whereList .who{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #whereList .far{color:var(--mute);white-space:nowrap;font-variant-numeric:tabular-nums}
+#whereList .kmh{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+#whereList .kmh.fast{color:var(--red)}
 #whereList a{color:var(--blue);font-weight:600;text-decoration:none;white-space:nowrap;padding:10px 0}
 .mapbox.closed .map,.mapbox.closed #whereList,.mapbox.closed #fitBtn{display:none}
 .pin{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:hsl(var(--h) 52% 46%);color:#fff;font:700 13px/1 system-ui,sans-serif;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35)}
 .pin.me{box-shadow:0 0 0 3px #2357c6,0 2px 6px rgba(0,0,0,.35)}
+.pin{position:relative}
+.mspd{position:absolute;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%);padding:2px 8px;border-radius:999px;background:#1d1b18;color:#fff;font:700 12px/16px system-ui,sans-serif;white-space:nowrap;font-variant-numeric:tabular-nums;box-shadow:0 1px 4px rgba(0,0,0,.35);pointer-events:none}
+/* speed tag above each person */
+.spd{display:none;box-sizing:border-box;height:22px;padding:0 9px;border-radius:999px;background:var(--ink);color:var(--bg);font-size:12px;font-weight:700;line-height:22px;white-space:nowrap;font-variant-numeric:tabular-nums;margin-bottom:-2px}
+#people.withspeed .spd{display:block}
+#people.withspeed .spd:empty{visibility:hidden}
+.spd.fast,.mspd.fast{background:var(--red);color:#fff}
+.spd.fast{animation:fastpulse .8s ease-in-out infinite alternate}
+@keyframes fastpulse{to{box-shadow:0 0 0 5px rgba(216,57,42,.3)}}
+#call.camon .spd{height:19px;line-height:19px;font-size:11px;padding:0 7px}
 
 #clips{padding-bottom:20px}
 #clips h2{font-size:18px;margin:0 0 4px}
@@ -995,7 +1007,9 @@ window.CHORUS_SETTINGS = {
   turnCredentialsUrl: '',
   // 2) Fixed relay servers:
   //    [{ urls: 'turn:example.com:3478', username: 'USER', credential: 'PASSWORD' }]
-  turnServers: []
+  turnServers: [],
+  // Speed tags turn red above this speed (km/h).
+  speedLimitKmh: 120
 };
 </script>
 
@@ -1144,7 +1158,7 @@ function tileFor(name) {
   const mic = el('span', 'badge mic'); mic.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M9 9v1a3 3 0 0 0 5.1 2.1M15 9.3V5a3 3 0 0 0-5.7-1.3"/></svg>';
   const rec = el('span', 'badge rec');
   av.append(ini, mic, rec);
-  li.append(av, el('div', 'nm'), el('div', 'loc'));
+  li.append(el('div', 'spd'), av, el('div', 'nm'), el('div', 'loc'));
   $('#people').append(li);
   return li;
 }
@@ -1227,10 +1241,23 @@ const fmtDist = m => m < 50 ? 'Nearby' : m < 1000 ? `${Math.round(m / 10) * 10} 
 const ago = t => { const s = (Date.now() - t) / 1000; return s < 60 ? 'just now' : s < 3600 ? `${Math.floor(s / 60)} min ago` : `${Math.floor(s / 3600)} h ago`; };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+const SPEED_LIMIT = Number(CFG.speedLimitKmh) > 0 ? Number(CFG.speedLimitKmh) : 120;
+const fmtKmh = k => `${Math.round(k)} km/h`;
+const isFast = k => k != null && Math.round(k) > SPEED_LIMIT;
+const mySpeed = () => S.locOn && S.where && S.where.kmh != null && Date.now() - S.where.t < 20000 ? S.where.kmh : null;
+const theirSpeed = p => p.loc && p.loc.kmh != null && Date.now() - p.loc.t < 45000 ? p.loc.kmh : null;
+function setSpeedTag(t, kmh) {
+  if (!t) return;
+  const e = t.querySelector('.spd');
+  e.textContent = kmh == null ? '' : fmtKmh(kmh);
+  e.classList.toggle('fast', isFast(kmh));
+}
 function applyWhere(p, v) {
   const lat = +(v && v.lat), lng = +(v && v.lng);
   const ok = v && v.on && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
-  p.loc = ok ? { lat, lng, acc: Math.max(0, Math.min(50000, +v.acc || 0)), t: Date.now() } : null;
+  const spd = v && v.spd;
+  const kmh = typeof spd === 'number' && Number.isFinite(spd) && spd >= 0 && spd <= 500 ? spd : null;
+  p.loc = ok ? { lat, lng, acc: Math.max(0, Math.min(50000, +v.acc || 0)), kmh, t: Date.now() } : null;
 }
 function locText(p) {
   if (!p.loc) return '';
@@ -1240,11 +1267,19 @@ function locText(p) {
 }
 function refreshWhere() {
   if (!S.inCall) return;
-  for (const p of S.people.values()) if (p.tile) p.tile.querySelector('.loc').textContent = locText(p);
-  if (S.selfTile) S.selfTile.querySelector('.loc').textContent = S.locOn ? (S.where ? 'Sharing location' : 'Finding you…') : '';
+  let anySpeed = false;
+  for (const p of S.people.values()) if (p.tile) {
+    p.tile.querySelector('.loc').textContent = locText(p);
+    const k = theirSpeed(p); setSpeedTag(p.tile, k); if (k != null) anySpeed = true;
+  }
+  if (S.selfTile) {
+    S.selfTile.querySelector('.loc').textContent = S.locOn ? (S.where ? 'Sharing location' : 'Finding you…') : '';
+    const k = mySpeed(); setSpeedTag(S.selfTile, k); if (k != null) anySpeed = true;
+  }
+  $('#people').classList.toggle('withspeed', anySpeed);
   const rows = [];
-  if (S.locOn && S.where) rows.push({ key: 'me', me: true, name: S.name, loc: S.where });
-  for (const p of S.people.values()) if (p.loc) rows.push({ key: p.id, name: p.info.name || 'Someone', loc: p.loc });
+  if (S.locOn && S.where) rows.push({ key: 'me', me: true, name: S.name, loc: S.where, kmh: mySpeed() });
+  for (const p of S.people.values()) if (p.loc) rows.push({ key: p.id, name: p.info.name || 'Someone', loc: p.loc, kmh: theirSpeed(p) });
   rows.sort((a, b) => a.me ? -1 : b.me ? 1 : S.where ? dist(S.where, a.loc) - dist(S.where, b.loc) : a.name.localeCompare(b.name));
   const panel = $('#mapPanel'), wasHidden = panel.hidden;
   panel.hidden = !rows.length;
@@ -1257,7 +1292,9 @@ function refreshWhere() {
     const a = el('a', null, 'Open in Maps');
     a.href = `https://www.google.com/maps/search/?api=1&query=${r.loc.lat.toFixed(6)},${r.loc.lng.toFixed(6)}`;
     a.target = '_blank'; a.rel = 'noopener';
-    li.append(sw, el('span', 'who', r.me ? `${r.name} (you)` : r.name), el('span', 'far', far), a);
+    li.append(sw, el('span', 'who', r.me ? `${r.name} (you)` : r.name));
+    if (r.kmh != null) li.append(el('span', 'kmh' + (isFast(r.kmh) ? ' fast' : ''), fmtKmh(r.kmh)));
+    li.append(el('span', 'far', far), a);
     ul.append(li);
   }
   if (rows.length && S.mapOpen) {
@@ -1276,14 +1313,17 @@ function drawMap(rows) {
   const seen = new Set();
   for (const r of rows) {
     seen.add(r.key);
-    const ll = [r.loc.lat, r.loc.lng], hue = hueOf(r.name), look = `${r.name}|${r.me ? 1 : 0}`;
+    const ll = [r.loc.lat, r.loc.lng], hue = hueOf(r.name);
+    const tag = r.kmh == null ? '' : `<b class="mspd${isFast(r.kmh) ? ' fast' : ''}">${fmtKmh(r.kmh)}</b>`;
+    const look = `${r.name}|${r.me ? 1 : 0}|${tag}`;
     let m = S.markers.get(r.key);
     if (!m) {
       m = { pin: L.marker(ll, { keyboard: false }).addTo(S.map), ring: L.circle(ll, { radius: 1, weight: 1, opacity: .6, fillOpacity: .1, interactive: false }).addTo(S.map), look: '' };
       S.markers.set(r.key, m);
     }
     if (m.look !== look) {
-      m.pin.setIcon(L.divIcon({ className: '', iconSize: [34, 34], iconAnchor: [17, 17], html: `<div class="pin${r.me ? ' me' : ''}" style="--h:${hue}">${esc(initials(r.name))}</div>` }));
+      m.pin.setIcon(L.divIcon({ className: '', iconSize: [34, 34], iconAnchor: [17, 17], html: `<div class="pin${r.me ? ' me' : ''}" style="--h:${hue}">${esc(initials(r.name))}${tag}</div>` }));
+      m.pin.setZIndexOffset(isFast(r.kmh) ? 1000 : 0);
       m.pin.unbindTooltip(); m.pin.bindTooltip(el('span', null, r.me ? 'You' : r.name), { direction: 'top', offset: [0, -16] });
       m.ring.setStyle({ color: `hsl(${hue} 52% 46%)`, fillColor: `hsl(${hue} 52% 46%)` });
       m.look = look;
@@ -1316,29 +1356,50 @@ function setLocBtn() {
 }
 function sendWhere(force) {
   if (!S.locOn || !S.where || !S.whereState) return;
-  const last = S.lastSent, now = Date.now();
-  if (!force && last && dist(last, S.where) < 20 && now - last.sent < 30000 && S.where.acc >= last.acc / 2) return;
-  S.lastSent = { ...S.where, sent: now };
-  S.whereState.set({ on: true, lat: +S.where.lat.toFixed(6), lng: +S.where.lng.toFixed(6), acc: Math.round(S.where.acc), t: now }).catch(() => {});
+  const last = S.lastSent, now = Date.now(), w = S.where;
+  const k = mySpeed(), kmh = k == null ? null : Math.round(k);
+  if (!force && last) {
+    const moved = dist(last, w) >= 20;
+    const spdChanged = (kmh == null) !== (last.kmh == null) || (kmh != null && Math.abs(kmh - last.kmh) >= 3) || isFast(kmh) !== isFast(last.kmh);
+    if (!moved && !spdChanged && w.acc >= last.acc / 2 && now - last.sent < 30000) return;
+    if (now - last.sent < 2000) {
+      clearTimeout(S.sendTimer);
+      S.sendTimer = setTimeout(() => sendWhere(), 2020 - (now - last.sent));
+      return;
+    }
+  }
+  clearTimeout(S.sendTimer);
+  S.lastSent = { ...w, kmh, sent: now };
+  S.whereState.set({ on: true, lat: +w.lat.toFixed(6), lng: +w.lng.toFixed(6), acc: Math.round(w.acc), spd: kmh, t: now }).catch(() => {});
 }
 function startLoc() {
   if (!navigator.geolocation) { toast('This browser cannot share location.'); return; }
   S.locOn = true; S.where = null; S.lastSent = null; setLocBtn(); refreshWhere();
   S.watch = navigator.geolocation.watchPosition(pos => {
     if (!S.locOn) return;
-    const c = pos.coords;
-    S.where = { lat: c.latitude, lng: c.longitude, acc: c.accuracy || 0, t: Date.now() };
+    const c = pos.coords, now = Date.now(), prev = S.where;
+    const fix = { lat: c.latitude, lng: c.longitude, acc: c.accuracy || 0, t: now, kmh: null };
+    if (typeof c.speed === 'number' && Number.isFinite(c.speed) && c.speed >= 0) fix.kmh = Math.min(400, c.speed * 3.6);
+    else if (prev && prev.acc <= 50 && fix.acc <= 50) {
+      // no speed from the GPS: work it out from the last two positions, ignoring jitter and jumps
+      const dt = (now - prev.t) / 1000, d = dist(prev, fix);
+      if (dt >= 1 && dt <= 30) {
+        const v = d < Math.max(5, (prev.acc + fix.acc) / 4) ? 0 : d / dt * 3.6;
+        if (v <= 300) fix.kmh = prev.kmh != null ? (prev.kmh + v) / 2 : v;
+      }
+    }
+    S.where = fix;
     sendWhere(); refreshWhere();
   }, err => {
     if (!S.locOn) return;
     if (err.code === 1) { stopLoc(); toast('Location is blocked. Allow it for this site in your browser settings.', 6000); }
     else if (!S.where) toast('Still looking for you. Check that location (GPS) is turned on.', 5000);
-  }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
+  }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 30000 });
   toast('Sharing your location with everyone on this call. Tap again to stop.');
 }
 function stopLoc(quiet) {
   if (S.watch != null) navigator.geolocation.clearWatch(S.watch);
-  S.watch = null;
+  S.watch = null; clearTimeout(S.sendTimer);
   const was = S.locOn;
   S.locOn = false; S.where = null; S.lastSent = null; setLocBtn();
   if (was && !quiet) S.whereState?.set({ on: false }).catch(() => {});
@@ -1677,8 +1738,8 @@ recoverUnfinished().then(renderClips);
 window.chorusDebug = () => ({
   inCall: S.inCall, muted: S.muted, recording: !!S.rec, recParts: S.rec ? S.rec.seq : 0, camera: !!S.cam,
   turn: S.turnCount || 0, sharing: S.locOn, myLoc: S.where && { lat: S.where.lat, lng: S.where.lng }, markers: S.markers.size, mapOpen: S.mapOpen, mapShown: !$('#mapPanel').hidden,
-  myLocText: S.selfTile ? S.selfTile.querySelector('.loc').textContent : '',
-  people: [...S.people.values()].map(p => ({ name: p.info.name, muted: p.info.muted, rec: p.info.rec, audio: !!p.audio, level: +p.level.toFixed(3), loc: p.loc && { lat: p.loc.lat, lng: p.loc.lng }, locText: p.tile ? p.tile.querySelector('.loc').textContent : '' }))
+  myLocText: S.selfTile ? S.selfTile.querySelector('.loc').textContent : '', mySpeedTag: S.selfTile ? S.selfTile.querySelector('.spd').textContent : '',
+  people: [...S.people.values()].map(p => ({ name: p.info.name, muted: p.info.muted, rec: p.info.rec, audio: !!p.audio, level: +p.level.toFixed(3), loc: p.loc && { lat: p.loc.lat, lng: p.loc.lng }, locText: p.tile ? p.tile.querySelector('.loc').textContent : '', kmh: p.loc ? p.loc.kmh : null, speedTag: p.tile ? p.tile.querySelector('.spd').textContent : '', speedRed: !!(p.tile && p.tile.querySelector('.spd.fast')) }))
 });
 }
 </script>
