@@ -849,12 +849,55 @@ input[type=text]:focus-visible,button:focus-visible,a:focus-visible{outline:3px 
 #toast{position:fixed;left:50%;bottom:calc(120px + env(safe-area-inset-bottom));transform:translateX(-50%);max-width:min(92vw,480px);background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:14px;font-size:15px;z-index:9;box-shadow:0 8px 30px rgba(0,0,0,.25);overflow-wrap:anywhere}
 #soundBtn{position:fixed;left:50%;top:max(16px,env(safe-area-inset-top));transform:translateX(-50%);z-index:8;box-shadow:0 6px 24px rgba(0,0,0,.2)}
 #sinks{display:none}
+/* passcode gate: logo in the middle, speed streaks behind */
+#gate{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:#0b0b0d;color:#f2f2f2;overflow:hidden;transition:opacity .6s ease}
+#gate.open{opacity:0;pointer-events:none}
+#gateBg{position:absolute;inset:0;width:100%;height:100%;display:block}
+#gate::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 30%,rgba(0,0,0,.8) 100%);pointer-events:none}
+.gate-in{position:relative;z-index:1;display:grid;justify-items:center;gap:18px;padding:24px 20px calc(24px + env(safe-area-inset-bottom));text-align:center}
+.gate-logo{position:relative;width:min(52vw,220px);aspect-ratio:1;display:grid;place-items:center;transition:transform .6s cubic-bezier(.2,.8,.2,1)}
+#gate.open .gate-logo{transform:scale(1.4)}
+.gate-logo::before{content:"";position:absolute;inset:-18%;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.2),rgba(255,255,255,0) 62%);animation:glow 2.4s ease-in-out infinite alternate}
+.gate-logo .ring{position:absolute;inset:-7%;border-radius:50%;border:2px dashed rgba(255,255,255,.3);animation:spin 16s linear infinite}
+.gate-logo .ring.r2{inset:-12%;border:2px solid transparent;border-top-color:#e03a2a;border-right-color:rgba(224,58,42,.35);animation:spin 1.8s linear infinite}
+.logo-xl{position:relative;width:100%;height:100%;background:var(--logo) center/contain no-repeat;filter:drop-shadow(0 10px 30px rgba(0,0,0,.65))}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes glow{from{opacity:.4;transform:scale(.95)}to{opacity:1;transform:scale(1.05)}}
+.gate-title{font-size:clamp(22px,6.6vw,34px);margin:10px 0 0;color:#fff;letter-spacing:.06em}
+#gateForm{display:flex;gap:10px;align-items:center;background:none;border:0;border-radius:0;padding:0}
+#gateIn{width:200px;height:56px;border-radius:16px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);color:#fff;font:700 24px/1 system-ui,sans-serif;letter-spacing:.45em;text-indent:.45em;text-align:center;padding:0;outline:none}
+#gateIn::placeholder{letter-spacing:.04em;font-size:16px;font-weight:500;color:rgba(255,255,255,.55)}
+#gateIn:focus-visible{border-color:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.22)}
+.gate-go{width:56px;height:56px;min-height:56px;padding:0;border-radius:50%;background:#e03a2a;border:0;color:#fff}
+.gate-msg{min-height:1.4em;margin:0;color:#ff8a7d;font-size:15px}
+#gateForm.shake{animation:shake .45s}
+@keyframes shake{20%,60%{transform:translateX(-10px)}40%,80%{transform:translateX(10px)}}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
 <body>
 
-<main id="join" class="wrap">
+<section id="gate" aria-label="CFD Crew Lobby: enter the crew passcode">
+  <canvas id="gateBg" aria-hidden="true"></canvas>
+  <div class="gate-in">
+    <div class="gate-logo">
+      <span class="ring" aria-hidden="true"></span><span class="ring r2" aria-hidden="true"></span>
+      <span class="logo-xl" role="img" aria-label="CFD Crew logo"></span>
+    </div>
+    <h1 class="crew gate-title">CFD CREW LOBBY</h1>
+    <form id="gateForm" autocomplete="off">
+      <label class="sr" for="gateIn">Crew passcode</label>
+      <input id="gateIn" type="password" inputmode="numeric" autocomplete="off" maxlength="20" placeholder="Passcode" enterkeyhint="go">
+      <button class="btn gate-go" type="submit" aria-label="Enter the lobby">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </button>
+    </form>
+    <p class="gate-msg" id="gateMsg" role="alert"></p>
+  </div>
+</section>
+
+<main id="join" class="wrap" hidden>
   <div class="hero">
     <span class="logo-lg" role="img" aria-label="CFD Crew logo"></span>
     <div>
@@ -883,6 +926,7 @@ input[type=text]:focus-visible,button:focus-visible,a:focus-visible{outline:3px 
     <li>Tap the camera button during a call to record a video with sound. Nobody else sees your camera.</li>
     <li>Keep this screen open while recording. Finished clips stay saved on your phone.</li>
     <li>Tap Location to show everyone where you are on a map. It's shared only while you keep it on.</li>
+    <li>The lobby is locked with the crew passcode. This phone remembers it, so you only type it once.</li>
   </ul>
   <div id="joinClipsSlot"></div>
 </main>
@@ -1016,7 +1060,11 @@ window.CHORUS_SETTINGS = {
   //    [{ urls: 'turn:example.com:3478', username: 'USER', credential: 'PASSWORD' }]
   turnServers: [],
   // Speed tags turn red above this speed (km/h).
-  speedLimitKmh: 120
+  speedLimitKmh: 120,
+  // Crew passcode. Only a check value is stored here, never the passcode itself:
+  // PBKDF2-SHA256 of the passcode, salt 'cfd-crew-lobby', 100000 rounds, as hex.
+  // The passcode also encrypts how phones find each other, so without it nobody can join.
+  passcodeHash: '736a1aba403a13364be74047c21940ed287782d048e4e9849c33859c9cf9c2b5'
 };
 </script>
 
@@ -1459,15 +1507,87 @@ async function reconnect() {
 }
 
 /* ---------- join / leave ---------- */
+async function passHash(code) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', enc.encode(code), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: enc.encode('cfd-crew-lobby'), iterations: 100000, hash: 'SHA-256' }, key, 256);
+  return [...new Uint8Array(bits)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+/* ---------- passcode gate ---------- */
+let gateRaf = 0;
+function gateAnim() {
+  const cv = $('#gateBg'), cx = cv.getContext('2d');
+  if (!cx) return;
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let W = 0, H = 0, lines = [];
+  const make = fresh => ({ x: fresh ? Math.random() * W : W + Math.random() * W * .6, y: Math.random() * H, len: 40 + Math.random() * 240, v: 5 + Math.random() * 24, w: Math.random() < .15 ? 2 : 1, a: .06 + Math.random() * .34, red: Math.random() < .12 });
+  const size = () => {
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    W = cv.clientWidth; H = cv.clientHeight; cv.width = W * dpr; cv.height = H * dpr;
+    cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    lines = Array.from({ length: Math.round(W * H / 9000) + 30 }, () => make(true));
+  };
+  const frame = () => {
+    cx.clearRect(0, 0, W, H);
+    for (const l of lines) {
+      const g = cx.createLinearGradient(l.x, 0, l.x + l.len, 0), c = l.red ? '224,58,42' : '255,255,255';
+      g.addColorStop(0, `rgba(${c},${l.a})`); g.addColorStop(1, `rgba(${c},0)`);
+      cx.strokeStyle = g; cx.lineWidth = l.w;
+      cx.beginPath(); cx.moveTo(l.x, l.y); cx.lineTo(l.x + l.len, l.y); cx.stroke();
+      if (!still) { l.x -= l.v; if (l.x + l.len < 0) Object.assign(l, make(false)); }
+    }
+    if (!still && !$('#gate').hidden) gateRaf = requestAnimationFrame(frame);
+  };
+  size(); frame();
+  addEventListener('resize', () => { if (!$('#gate').hidden) { size(); if (still) frame(); } });
+}
+function openGate(delay = 0) {
+  if (S.gateOpen) return;
+  S.gateOpen = true;
+  setTimeout(() => {
+    const g = $('#gate'); g.classList.add('open');
+    $('#gateIn').blur();
+    $('#join').hidden = false; placeClips(); renderClips();
+    setTimeout(() => { g.hidden = true; cancelAnimationFrame(gateRaf); }, 650);
+  }, delay);
+}
+async function checkPass(pass) {
+  if (!pass) return false;
+  try { return !CFG.passcodeHash || (await passHash(pass)) === CFG.passcodeHash; }
+  catch { $('#gateMsg').textContent = 'Open this page from its https:// link.'; return false; }
+}
+async function tryGate(pass, delay) {
+  if (S.gateOpen || !(await checkPass(pass))) return false;
+  S.pass = pass; store('chorus-pass', pass); openGate(delay);
+  return true;
+}
+$('#gateForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const v = $('#gateIn').value.trim();
+  if (!v) { $('#gateMsg').textContent = 'Enter the crew passcode.'; return; }
+  if (await tryGate(v)) return;
+  if (S.gateOpen) return;
+  $('#gateMsg').textContent = 'Wrong passcode. Ask your crew.';
+  const f = $('#gateForm'); f.classList.remove('shake'); void f.offsetWidth; f.classList.add('shake');
+  $('#gateIn').value = ''; $('#gateIn').focus();
+});
+$('#gateIn').addEventListener('input', () => {
+  $('#gateMsg').textContent = '';
+  const v = $('#gateIn').value.trim();
+  if (v.length >= 4) tryGate(v);
+});
+
 async function join(ev) {
   ev?.preventDefault();
-  if (S.inCall) return;
+  if (S.inCall || S.joining) return;
   const name = $('#nameIn').value.trim().slice(0, 30);
   if (!name) { joinMsg('Type your name first.'); $('#nameIn').focus(); return; }
   const code = norm($('#roomIn').value) || newCode();
   $('#roomIn').value = code;
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) { joinMsg('This page needs to be opened from an https:// link for the microphone to work.'); return; }
   if (!window.Trystero) { joinMsg('The call engine did not load. Refresh the page and try again.'); return; }
+  const pass = S.pass;
+  if (!pass) { location.reload(); return; }
   store('chorus-name', name);
   $('#joinBtn').disabled = true; joinMsg('');
   $('#joinBtn').textContent = 'Allow the microphone…';
@@ -1490,7 +1610,7 @@ async function join(ev) {
   const ms = ac.createMediaStreamSource(mic); S.meter = ac.createAnalyser(); S.meter.fftSize = 512; ms.connect(S.meter);
   history.replaceState(null, '', '#' + code);
 
-  const cfg = { appId: CFG.appId, identity: 'none', maxUsers: CFG.maxPeople };
+  const cfg = { appId: CFG.appId, identity: 'none', maxUsers: CFG.maxPeople, password: pass };
   if (CFG.relayUrls) cfg.relayConfig = { urls: CFG.relayUrls };
   if (CFG.iceServers) cfg.rtcConfig = { iceServers: CFG.iceServers };
   $('#joinBtn').textContent = 'Connecting…';
@@ -1700,7 +1820,7 @@ async function finishClip(R) {
 async function invite() {
   const url = location.href.split('#')[0] + '#' + S.code;
   if (navigator.share) {
-    try { await navigator.share({ title: 'Join the CFD Crew Lobby', text: `Join the CFD Crew Lobby (room ${S.code}):`, url }); return; }
+    try { await navigator.share({ title: 'Join the CFD Crew Lobby', text: `Join the CFD Crew Lobby (room ${S.code}). You'll need the crew passcode:`, url }); return; }
     catch (e) { if (e.name === 'AbortError') return; }
   }
   try { await navigator.clipboard.writeText(url); toast('Invite link copied. Paste it to your friends.'); }
@@ -1752,9 +1872,15 @@ $('#nameIn').value = load('chorus-name') || '';
 $('#roomIn').value = norm(decodeURIComponent(location.hash.slice(1))) || newCode();
 placeClips();
 recoverUnfinished().then(renderClips);
+gateAnim();
+{
+  const saved = load('chorus-pass');
+  if (saved) tryGate(saved, 900).then(ok => { if (!ok) { store('chorus-pass'); $('#gateIn').focus(); } });
+  else $('#gateIn').focus();
+}
 
 window.chorusDebug = () => ({
-  inCall: S.inCall, muted: S.muted, recording: !!S.rec, recParts: S.rec ? S.rec.seq : 0, camera: !!S.cam,
+  gate: !$('#gate').hidden, inCall: S.inCall, muted: S.muted, recording: !!S.rec, recParts: S.rec ? S.rec.seq : 0, camera: !!S.cam,
   turn: S.turnCount || 0, sharing: S.locOn, myLoc: S.where && { lat: S.where.lat, lng: S.where.lng }, markers: S.markers.size, mapOpen: S.mapOpen, mapShown: !$('#mapPanel').hidden,
   myLocText: S.selfTile ? S.selfTile.querySelector('.loc').textContent : '', mySpeedTag: S.selfTile ? S.selfTile.querySelector('.spd').textContent : '',
   people: [...S.people.values()].map(p => ({ name: p.info.name, muted: p.info.muted, rec: p.info.rec, audio: !!p.audio, level: +p.level.toFixed(3), loc: p.loc && { lat: p.loc.lat, lng: p.loc.lng }, locText: p.tile ? p.tile.querySelector('.loc').textContent : '', kmh: p.loc ? p.loc.kmh : null, speedTag: p.tile ? p.tile.querySelector('.spd').textContent : '', speedRed: !!(p.tile && p.tile.querySelector('.spd.fast')) }))

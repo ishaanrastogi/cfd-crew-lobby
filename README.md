@@ -9,7 +9,7 @@ The CFD Crew's free group voice call that runs in the browser, for up to 10 peop
 
 ## Use it
 
-Open the site, type your name, and join a room. Tap **Invite** to send friends the link.
+Open the site and enter the crew passcode (ask the crew; it is not stored in this code). Then type your name and join a room. Tap **Invite** to send friends the link.
 
 Keep the page open on screen while recording. Phones pause the camera and location when you switch to another app.
 
